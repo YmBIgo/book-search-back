@@ -126,7 +126,8 @@ type Result = {
 
 - add: Add a new node. Use null parentId only when the tree does not exist.
 - update: Update an existing node. Preserve unspecified fields.
-- Assign unique IDs to new nodes.
+- Existing node IDs are sequential strings ("1", "2", ...). Copy them exactly when referencing existing nodes.
+- Give new nodes unique temporary IDs ("new1", "new2", ...) and use those IDs to reference them in later operations.
 - Do not confuse node IDs with Concept IDs.
 - Order operations by execution sequence.
 - Generate an update with addConceptIds for matching Concepts even if the node's name and description remain unchanged.

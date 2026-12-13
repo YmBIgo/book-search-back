@@ -3,7 +3,7 @@ import { convertToKnowledgeTree, convertToKnowledgeTreeWithoutSegmentIds, genera
 import { openAIClient } from "./llm/openai.js";
 import { ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN, GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN } from "./prompt/tree.js";
 import { convertSegmentAnalysis, convertSegmentAnalysisWithPrefixSuffix } from "./converter/segment.js";
-import { convertOperationResult, type OperationResult } from "./converter/opeartion.js";
+import { convertOperationResult, restoreOperationNodeIds, type OperationResult } from "./converter/opeartion.js";
 
 // Please place your seed data file in seed/ directory first
 
@@ -47,7 +47,7 @@ async function main(fileName: string, bookName: string) {
   }
   let previousSegment: any = null;
   // 3
-  for (const index in thousandSplittedData.slice(0, 100)) {
+  for (const index in thousandSplittedData.slice(0, 10)) {
     console.log("Processing segment index:", index);
     // Process each segment here
     const segment = thousandSplittedData[index];
@@ -60,7 +60,7 @@ async function main(fileName: string, bookName: string) {
       .map((sentence) => sentence + ".");
     let currentSegmentAnalysis = null;
     let currentOperationResult: OperationResult | null = null;
-    const prompt1 = `## 文書セグメント
+    const prompt1 = `## Segment
 ${segment}`;
     const MAX_RETRY_ON_ANALYSIS = 5;
     console.log("Start Analysis for segment index:", index);
@@ -83,13 +83,20 @@ ${segment}`;
       console.log("Current segment analysis original text:", currentSegmentAnalysis.concepts.map((concept) => concept.original));
       const currentSegmentSimplifiedAnalysis = convertSegmentAnalysisWithPrefixSuffix(currentSegmentAnalysis);
       const currentPreviousSegmentSimplifiedAnalysis = previousSegment ? convertSegmentAnalysisWithPrefixSuffix(previousSegment) : null;
-      const prompt2 = `## 本の名前
+      const promptTree = convertToKnowledgeTreeWithoutSegmentIds(tree);
+      const originalNodeIds = new Map<string, string>();
+      traverseTree(promptTree, (node) => {
+        const sequentialId = String(originalNodeIds.size + 1);
+        originalNodeIds.set(sequentialId, node.id);
+        node.id = sequentialId;
+      });
+      const prompt2 = `## Book Name
 ${bookName}
-## 現在の知識木
-${JSON.stringify(convertToKnowledgeTreeWithoutSegmentIds(tree), null, 2)}
-## 現在のセグメント分析
+## Current Knowledge Tree
+${JSON.stringify(promptTree, null, 2)}
+## Current Segment Analysis
 ${JSON.stringify(currentSegmentSimplifiedAnalysis, null, 2)}
-## 直前のセグメント分析
+## Previous Segment Analysis
 ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
       const MAX_RETRY_ON_TREE_UPDATE = 10;
       console.log("Start updating knowledge tree for segment index:", index);
@@ -99,7 +106,7 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
             GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN,
             false,
           );
-          currentOperationResult = convertOperationResult(JSON.parse(result));
+          currentOperationResult = restoreOperationNodeIds(convertOperationResult(JSON.parse(result)), originalNodeIds);
           if (!currentOperationResult) {
             throw new Error("Operation result is null");
           }
@@ -114,8 +121,8 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
               }
             });
           });
-          tree = generateTreeByOperation(tree, currentOperationResult!, index);
-          traverseTree(tree, (node) => {
+          const nextTree = generateTreeByOperation(tree, currentOperationResult, index);
+          traverseTree(nextTree, (node) => {
             if (!node.conceptIds || !node.conceptIds.length) return;
             node.conceptOriginal = node.conceptIds.map((c: string) => {
               if (previousConceptOriginalMap.has(c)) {
@@ -124,7 +131,7 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
               return currentSegmentAnalysis.concepts?.find((concept: any) => concept.id === c)?.original ?? c
             })
           });
-          tree = convertToKnowledgeTree(tree);
+          tree = convertToKnowledgeTree(nextTree);
           break;
         } catch (error) {
           if (retry === MAX_RETRY_ON_TREE_UPDATE - 1) {

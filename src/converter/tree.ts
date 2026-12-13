@@ -13,7 +13,7 @@ export type KnowledgeTree = {
 
 export function convertToKnowledgeTree(data: any): KnowledgeTree {
   return {
-    id: crypto.randomUUID(),
+    id: convertString(data.id) || crypto.randomUUID(),
     name: convertString(data.name),
     description: convertString(data.description),
     segmentIds: Array.isArray(data.segmentIds) ? data.segmentIds.map(convertString) : [],

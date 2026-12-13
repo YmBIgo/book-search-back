@@ -23,6 +23,36 @@ export type OperationResult = {
   operations: Operation[];
 };
 
+export function restoreOperationNodeIds(
+  result: OperationResult,
+  originalNodeIds: ReadonlyMap<string, string>,
+): OperationResult {
+  const nodeIds = new Map(originalNodeIds);
+  const resolveNodeId = (id: string): string => {
+    const originalId = nodeIds.get(id);
+    if (originalId === undefined) {
+      throw new Error(`Unknown node ID: ${id}`);
+    }
+    return originalId;
+  };
+
+  return {
+    operations: result.operations.map((operation) => {
+      if (operation.type === "update") {
+        return { ...operation, nodeId: resolveNodeId(operation.nodeId) };
+      }
+
+      const parentId = resolveNodeId(operation.parentId);
+      if (!operation.node.id || nodeIds.has(operation.node.id)) {
+        throw new Error(`Invalid or duplicate new node ID: ${operation.node.id}`);
+      }
+      const id = crypto.randomUUID();
+      nodeIds.set(operation.node.id, id);
+      return { ...operation, parentId, node: { ...operation.node, id } };
+    }),
+  };
+}
+
 export function convertOperationResult(data: any): OperationResult {
   return {
     operations: Array.isArray(data.operations) ? data.operations.map(convertOperation) : [],
