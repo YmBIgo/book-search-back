@@ -90,13 +90,13 @@ export const generateTreeByOperation = (
         throw new Error(`Node not found: ${op.nodeId}`);
       }
 
-      if (op.name) {
+      if (op.name?.trim()) {
         node.name = op.name;
       } else {
         node.name = node.name; // Keep the existing name if op.name is undefined
       }
 
-      if (op.description !== undefined) {
+      if (op.description?.trim() !== undefined) {
         node.description = op.description;
       }
       node.segmentIds = [...new Set([...(node.segmentIds ?? []), index])];

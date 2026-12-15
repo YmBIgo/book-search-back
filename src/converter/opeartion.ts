@@ -75,9 +75,15 @@ export function convertOperation(data: any): Operation {
     return {
       type: "update",
       nodeId: convertString(data.nodeId),
-      name: convertString(data.name),
-      description: convertString(data.description),
-      addConceptIds: Array.isArray(data.addConceptIds) ? data.addConceptIds.map(convertString) : [],
+      name: typeof data.name === "string"
+        ? data.name
+        : undefined,
+      description: typeof data.description === "string"
+        ? data.description
+        : undefined,
+      addConceptIds: Array.isArray(data.addConceptIds)
+        ? data.addConceptIds.map(convertString)
+        : [],
     };
   }
   throw new Error("Invalid operation type");

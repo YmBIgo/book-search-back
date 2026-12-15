@@ -13,19 +13,31 @@ const SEED_DIR = "seed";
 
 async function main(fileName: string, bookName: string) {
   // 1
+  // 1797175683973
   const now = Date.now();
-  const filePath = `./data/${now}`;
+  const filePath = `./data/${now}`
+  // const filePath = `./data/1797175683973`;
   await fs.mkdir(filePath, { recursive: true });
   const seedFilePath = `${SEED_DIR}/${fileName}`;
   const fileContent = await fs.readFile(seedFilePath, "utf-8");
-  const periodSplittedData = fileContent
-    .split(".")
-    .map((sentence) => sentence.replace(/\s+/g, " ").trim())
-    .filter(Boolean);
+  const normalizedContent = fileContent
+    .replace(/\s+/g, " ")
+    .trim();
+  const segmenter = new Intl.Segmenter("en", {
+    granularity: "sentence",
+  });
+  const sentences = Array.from(
+    segmenter.segment(normalizedContent),
+    ({ segment }) => segment
+  );
+  // const periodSplittedData = fileContent
+  //   .split(".")
+  //   .map((sentence) => sentence.replace(/\s+/g, " ").trim())
+  //   .filter(Boolean);
   const thousandSplittedData = [];
   const THOUSAND = 5000;
   let currentChunk = "";
-  for (const sentence of periodSplittedData){
+  for (const sentence of sentences){
     if ((currentChunk + sentence).length > THOUSAND) {
       thousandSplittedData.push(currentChunk);
       currentChunk = sentence + ".";
@@ -47,12 +59,23 @@ async function main(fileName: string, bookName: string) {
   }
   let previousSegment: any = null;
   // 3
-  for (const index in thousandSplittedData.slice(0, 10)) {
+  console.time("Processing segments");
+  for (const index in thousandSplittedData) {
     console.log("Processing segment index:", index);
     // Process each segment here
     const segment = thousandSplittedData[index];
     if (!segment) {
       continue;
+    }
+    const treeFilePath = `${filePath}/tree_${index}.json`;
+    try {
+      await fs.access(treeFilePath);
+      const treeString = await fs.readFile(treeFilePath, "utf-8");
+      tree = JSON.parse(treeString);
+      console.log("File already exists for segment index:", index);
+      continue;
+    } catch (error) {
+      console.log("File does not exist for segment index:", index, "cotinue searching...");
     }
     const segmentSplittedData = segment
       .split(".")
@@ -80,7 +103,7 @@ ${segment}`;
     }
     if (currentSegmentAnalysis) {
       console.log("End Analysis for segment index:", index);
-      console.log("Current segment analysis original text:", currentSegmentAnalysis.concepts.map((concept) => concept.original));
+      // console.log("Current segment analysis original text:", currentSegmentAnalysis.concepts.map((concept) => concept.original));
       const currentSegmentSimplifiedAnalysis = convertSegmentAnalysisWithPrefixSuffix(currentSegmentAnalysis);
       const currentPreviousSegmentSimplifiedAnalysis = previousSegment ? convertSegmentAnalysisWithPrefixSuffix(previousSegment) : null;
       const promptTree = convertToKnowledgeTreeWithoutSegmentIds(tree);
@@ -128,8 +151,13 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
               if (previousConceptOriginalMap.has(c)) {
                 return previousConceptOriginalMap.get(c)!;
               }
-              return currentSegmentAnalysis.concepts?.find((concept: any) => concept.id === c)?.original ?? c
-            })
+            const concept = currentSegmentAnalysis.concepts
+              ?.find((concept: any) => concept.id === c);
+            if (!concept) {
+              console.warn("Unknown concept ID:", c);
+              return "not found";
+            }
+            return concept.original ?? "not found";            })
           });
           tree = convertToKnowledgeTree(nextTree);
           break;
@@ -145,8 +173,12 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
       console.log("Finished processing segment index:", index);
     }
   }
+  console.timeEnd("Processing segments");
 }
 
 const bookName = "Understanding the Linux Kernel, 3rd Edition";
 const fileName = "ulk3.txt"
+// const bookName = "Build a Large Language Model From Scratch"
+// const fileName = "llm.txt"
+
 main(fileName, bookName);
