@@ -20,29 +20,22 @@ async function main(fileName: string, bookName: string) {
   await fs.mkdir(filePath, { recursive: true });
   const seedFilePath = `${SEED_DIR}/${fileName}`;
   const fileContent = await fs.readFile(seedFilePath, "utf-8");
-  const normalizedContent = fileContent
-    .replace(/\s+/g, " ")
-    .trim();
   const segmenter = new Intl.Segmenter("en", {
     granularity: "sentence",
   });
   const sentences = Array.from(
-    segmenter.segment(normalizedContent),
+    segmenter.segment(fileContent.trim()),
     ({ segment }) => segment
   );
-  // const periodSplittedData = fileContent
-  //   .split(".")
-  //   .map((sentence) => sentence.replace(/\s+/g, " ").trim())
-  //   .filter(Boolean);
   const thousandSplittedData = [];
   const THOUSAND = 5000;
   let currentChunk = "";
   for (const sentence of sentences){
-    if ((currentChunk + sentence).length > THOUSAND) {
+    if (currentChunk && currentChunk.length + sentence.length > THOUSAND) {
       thousandSplittedData.push(currentChunk);
-      currentChunk = sentence + ".";
+      currentChunk = sentence;
     } else {
-      currentChunk += sentence + ".";
+      currentChunk += sentence;
     }
   }
   if (currentChunk) {
@@ -77,10 +70,6 @@ async function main(fileName: string, bookName: string) {
     } catch (error) {
       console.log("File does not exist for segment index:", index, "cotinue searching...");
     }
-    const segmentSplittedData = segment
-      .split(".")
-      .filter(Boolean)
-      .map((sentence) => sentence + ".");
     let currentSegmentAnalysis = null;
     let currentOperationResult: OperationResult | null = null;
     const prompt1 = `## Segment
@@ -93,7 +82,7 @@ ${segment}`;
           ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN(bookName, PREFIX_LENGTH, SUFFIX_LENGTH),
           false,
         );
-        currentSegmentAnalysis = convertSegmentAnalysis(JSON.parse(result), segmentSplittedData);
+        currentSegmentAnalysis = convertSegmentAnalysis(JSON.parse(result), segment);
         break;
       } catch (error) {
         if (retry === MAX_RETRY_ON_ANALYSIS - 1) {
