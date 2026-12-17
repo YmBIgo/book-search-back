@@ -1,6 +1,7 @@
 import fs from "fs/promises";
 import { convertToKnowledgeTree, convertToKnowledgeTreeWithoutSegmentIds, generateTreeByOperation, traverseTree, type KnowledgeTree } from "./converter/tree.js";
 import { openAIClient } from "./llm/openai.js";
+import { summarizeConceptOriginals } from "./llm/summarize.js";
 import { ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN, GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN } from "./prompt/tree.js";
 import { convertSegmentAnalysis, convertSegmentAnalysisWithPrefixSuffix } from "./converter/segment.js";
 import { convertOperationResult, restoreOperationNodeIds, type OperationResult } from "./converter/opeartion.js";
@@ -92,7 +93,16 @@ ${segment}`;
     }
     if (currentSegmentAnalysis) {
       console.log("End Analysis for segment index:", index);
-      // console.log("Current segment analysis original text:", currentSegmentAnalysis.concepts.map((concept) => concept.original));
+      const originals = new Map(currentSegmentAnalysis.concepts.map(({ id, original }) => [id, original]));
+      const summaries = await summarizeConceptOriginals(currentSegmentAnalysis.concepts);
+      traverseTree(tree, (node) => {
+        node.conceptIds?.forEach((id, index) => {
+          const original = node.conceptOriginal?.[index];
+          const summary = node.conceptShort?.[index];
+          if (original !== undefined) originals.set(id, original);
+          if (summary !== undefined) summaries.set(id, summary);
+        });
+      });
       const currentSegmentSimplifiedAnalysis = convertSegmentAnalysisWithPrefixSuffix(currentSegmentAnalysis);
       const currentPreviousSegmentSimplifiedAnalysis = previousSegment ? convertSegmentAnalysisWithPrefixSuffix(previousSegment) : null;
       const promptTree = convertToKnowledgeTreeWithoutSegmentIds(tree);
@@ -123,30 +133,11 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
             throw new Error("Operation result is null");
           }
           console.log("Operation result for segment index:", index);
-          let previousConceptOriginalMap = new Map<string, string>();
-          traverseTree(tree, (node) => {
-            if (!node.conceptIds || !node.conceptIds.length) return;
-            node.conceptOriginal?.forEach((n: string, i: number) => {
-              const cId = node.conceptIds?.[i] ?? crypto.randomUUID();
-              if (cId && node.conceptOriginal) {
-                previousConceptOriginalMap.set(cId, n);
-              }
-            });
-          });
           const nextTree = generateTreeByOperation(tree, currentOperationResult, index);
           traverseTree(nextTree, (node) => {
             if (!node.conceptIds || !node.conceptIds.length) return;
-            node.conceptOriginal = node.conceptIds.map((c: string) => {
-              if (previousConceptOriginalMap.has(c)) {
-                return previousConceptOriginalMap.get(c)!;
-              }
-            const concept = currentSegmentAnalysis.concepts
-              ?.find((concept: any) => concept.id === c);
-            if (!concept) {
-              console.warn("Unknown concept ID:", c);
-              return "not found";
-            }
-            return concept.original ?? "not found";            })
+            node.conceptOriginal = node.conceptIds.map((id) => originals.get(id) ?? "not found");
+            node.conceptShort = node.conceptIds.map((id) => summaries.get(id) ?? "not found");
           });
           tree = convertToKnowledgeTree(nextTree);
           break;

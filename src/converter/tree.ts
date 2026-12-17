@@ -8,6 +8,7 @@ export type KnowledgeTree = {
   segmentIds?: string[];
   conceptIds?: string[];
   conceptOriginal?: string[];
+  conceptShort?: string[];
   children: KnowledgeTree[];
 };
 
@@ -19,6 +20,7 @@ export function convertToKnowledgeTree(data: any): KnowledgeTree {
     segmentIds: Array.isArray(data.segmentIds) ? data.segmentIds.map(convertString) : [],
     conceptIds: Array.isArray(data.conceptIds) ? data.conceptIds.map(convertString) : [],
     conceptOriginal: Array.isArray(data.conceptOriginal) ? data.conceptOriginal.map(convertString) : [],
+    conceptShort: Array.isArray(data.conceptShort) ? data.conceptShort.map(convertString) : [],
     children: Array.isArray(data.children || []) ? data.children.map(convertToKnowledgeTree) : [],
   };
 }
