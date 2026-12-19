@@ -17,7 +17,7 @@ async function main(fileName: string, bookName: string) {
   // 1797175683973
   const now = Date.now();
   const filePath = `./data/${now}`
-  // const filePath = `./data/1797175683973`;
+  // const filePath = `./data/1797643515263`;
   await fs.mkdir(filePath, { recursive: true });
   const seedFilePath = `${SEED_DIR}/${fileName}`;
   const fileContent = await fs.readFile(seedFilePath, "utf-8");
