@@ -1,26 +1,51 @@
 import { convertString } from "../utils/values.js";
 import type { OperationResult } from "./opeartion.js";
 
+const ALLOWED_TYPES: readonly KnowledgeTree["type"][] = [
+  "topic",
+  "definition",
+  "theorem",
+  "lemma",
+  "assumption",
+  "proof_step",
+  "intuition",
+  "example"
+];
+
 export type KnowledgeTree = {
   id: string;
   name: string;
   description: string;
+  type:
+    | "topic"
+    | "definition"
+    | "theorem"
+    | "lemma"
+    | "assumption"
+    | "proof_step"
+    | "intuition"
+    | "example";
   segmentIds?: string[];
   conceptIds?: string[];
   conceptOriginal?: string[];
-  conceptShort?: string[];
+  // conceptShort?: string[];
   children: KnowledgeTree[];
 };
+
+export function isKnowledgeTreeType(value: unknown): value is KnowledgeTree["type"] {
+  return ALLOWED_TYPES.some((type) => type === value);
+}
 
 export function convertToKnowledgeTree(data: any): KnowledgeTree {
   return {
     id: convertString(data.id) || crypto.randomUUID(),
     name: convertString(data.name),
     description: convertString(data.description),
+    type: isKnowledgeTreeType(data.type) ? data.type : "topic",
     segmentIds: Array.isArray(data.segmentIds) ? data.segmentIds.map(convertString) : [],
     conceptIds: Array.isArray(data.conceptIds) ? data.conceptIds.map(convertString) : [],
     conceptOriginal: Array.isArray(data.conceptOriginal) ? data.conceptOriginal.map(convertString) : [],
-    conceptShort: Array.isArray(data.conceptShort) ? data.conceptShort.map(convertString) : [],
+    // conceptShort: Array.isArray(data.conceptShort) ? data.conceptShort.map(convertString) : [],
     children: Array.isArray(data.children || []) ? data.children.map(convertToKnowledgeTree) : [],
   };
 }
@@ -30,6 +55,7 @@ export function convertToKnowledgeTreeWithoutSegmentIds(data: any): KnowledgeTre
     id: convertString(data.id),
     name: convertString(data.name),
     description: convertString(data.description),
+    type: isKnowledgeTreeType(data.type) ? data.type : "topic",
     children: Array.isArray(data.children || []) ? data.children.map(convertToKnowledgeTreeWithoutSegmentIds) : [],
   };
 }
@@ -77,6 +103,7 @@ export const generateTreeByOperation = (
         id: op.node.id,
         name: op.node.name,
         description: op.node.description,
+        type: op.node.type,
         segmentIds: [index],
         conceptIds: op.node.conceptIds,
         children: [],
@@ -100,6 +127,9 @@ export const generateTreeByOperation = (
 
       if (op.description?.trim() !== undefined) {
         node.description = op.description;
+      }
+      if (op.nodeType !== undefined) {
+        node.type = op.nodeType;
       }
       node.segmentIds = [...new Set([...(node.segmentIds ?? []), index])];
       if (op.addConceptIds !== undefined) {

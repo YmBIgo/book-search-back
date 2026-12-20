@@ -17,7 +17,7 @@ async function main(fileName: string, bookName: string) {
   // 1797175683973
   const now = Date.now();
   const filePath = `./data/${now}`
-  // const filePath = `./data/1797643515263`;
+  // const filePath = `./data/1797777591116`;
   await fs.mkdir(filePath, { recursive: true });
   const seedFilePath = `${SEED_DIR}/${fileName}`;
   const fileContent = await fs.readFile(seedFilePath, "utf-8");
@@ -46,8 +46,9 @@ async function main(fileName: string, bookName: string) {
   // 2
   let tree: KnowledgeTree = {
     id: crypto.randomUUID(),
-    name: "Understanding the Linux Kernel, 3rd Edition",
-    description: "Understanding the Linux Kernel, 3rd Edition",
+    name: bookName,
+    description: bookName,
+    type: "topic",
     segmentIds: [],
     children: []
   }
@@ -65,7 +66,7 @@ async function main(fileName: string, bookName: string) {
     try {
       await fs.access(treeFilePath);
       const treeString = await fs.readFile(treeFilePath, "utf-8");
-      tree = JSON.parse(treeString);
+      tree = convertToKnowledgeTree(JSON.parse(treeString));
       console.log("File already exists for segment index:", index);
       continue;
     } catch (error) {
@@ -94,13 +95,13 @@ ${segment}`;
     if (currentSegmentAnalysis) {
       console.log("End Analysis for segment index:", index);
       const originals = new Map(currentSegmentAnalysis.concepts.map(({ id, original }) => [id, original]));
-      const summaries = await summarizeConceptOriginals(currentSegmentAnalysis.concepts);
+      // const summaries = await summarizeConceptOriginals(currentSegmentAnalysis.concepts);
       traverseTree(tree, (node) => {
         node.conceptIds?.forEach((id, index) => {
           const original = node.conceptOriginal?.[index];
-          const summary = node.conceptShort?.[index];
+          // const summary = node.conceptShort?.[index];
           if (original !== undefined) originals.set(id, original);
-          if (summary !== undefined) summaries.set(id, summary);
+          // if (summary !== undefined) summaries.set(id, summary);
         });
       });
       const currentSegmentSimplifiedAnalysis = convertSegmentAnalysisWithPrefixSuffix(currentSegmentAnalysis);
@@ -137,7 +138,7 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
           traverseTree(nextTree, (node) => {
             if (!node.conceptIds || !node.conceptIds.length) return;
             node.conceptOriginal = node.conceptIds.map((id) => originals.get(id) ?? "not found");
-            node.conceptShort = node.conceptIds.map((id) => summaries.get(id) ?? "not found");
+            // node.conceptShort = node.conceptIds.map((id) => summaries.get(id) ?? "not found");
           });
           tree = convertToKnowledgeTree(nextTree);
           break;
@@ -156,8 +157,8 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
   console.timeEnd("Processing segments");
 }
 
-const bookName = "Understanding the Linux Kernel, 3rd Edition";
-const fileName = "ulk3.txt"
+const bookName = "On the Birch and Swinnerton-Dyer Conjecture for elliptic curves over Q";
+const fileName = "openai_math_1.txt"
 // const bookName = "Build a Large Language Model From Scratch"
 // const fileName = "llm.txt"
 

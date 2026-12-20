@@ -1,4 +1,5 @@
 import { convertString } from "../utils/values.js";
+import { isKnowledgeTreeType, type KnowledgeTree } from "./tree.js";
 
 export type Operation =
   | {
@@ -8,6 +9,7 @@ export type Operation =
         id: string;
         name: string;
         description: string;
+        type: KnowledgeTree["type"];
         conceptIds: string[];
       };
     }
@@ -16,6 +18,7 @@ export type Operation =
       nodeId: string;
       name?: string;
       description?: string;
+      nodeType?: KnowledgeTree["type"];
       addConceptIds?: string[];
     };
 
@@ -68,6 +71,7 @@ export function convertOperation(data: any): Operation {
         id: convertString(data.node.id),
         name: convertString(data.node.name),
         description: convertString(data.node.description),
+        type: isKnowledgeTreeType(data.node.type) ? data.node.type : "topic",
         conceptIds: Array.isArray(data.node.conceptIds) ? data.node.conceptIds.map(convertString) : [],
       },
     };
@@ -81,6 +85,7 @@ export function convertOperation(data: any): Operation {
       description: typeof data.description === "string"
         ? data.description
         : undefined,
+      ...(isKnowledgeTreeType(data.nodeType) ? { nodeType: data.nodeType } : {}),
       addConceptIds: Array.isArray(data.addConceptIds)
         ? data.addConceptIds.map(convertString)
         : [],

@@ -74,10 +74,21 @@ type SimplifiedSegmentAnalysis = {
 A knowledge tree represents document knowledge and concepts hierarchically based on semantic relationships, not document positions or chapter structure.
 
 \`\`\`typescript
+type KnowledgeType =
+  | "topic"
+  | "definition"
+  | "theorem"
+  | "lemma"
+  | "assumption"
+  | "proof_step"
+  | "intuition"
+  | "example";
+
 type KnowledgeTree = {
   id: string;
   name: string;
   description: string;
+  type: KnowledgeType;
   conceptIds: string[];
   children: KnowledgeTree[];
 };
@@ -85,6 +96,8 @@ type KnowledgeTree = {
 
 ## Update Rules
 
+- Classify each new node by its role: topic (general subject), definition (meaning of a concept), theorem (formal result), lemma (supporting result), assumption (premise), proof_step (step in a proof), intuition (informal explanation), or example (concrete illustration).
+- Set node.type for every add operation. Use nodeType in an update operation when the existing node's classification should change.
 - Update existing nodes for existing concepts.
 - Add new concepts under appropriate parent nodes.
 - Do not create duplicate concept nodes.
@@ -108,6 +121,7 @@ type Operation =
         id: string;
         name: string;
         description: string;
+        type: KnowledgeType;
         conceptIds: string[];
       };
     }
@@ -116,6 +130,7 @@ type Operation =
       nodeId: string;
       name?: string;
       description?: string;
+      nodeType?: KnowledgeType;
       addConceptIds?: string[];
     };
 
@@ -236,10 +251,21 @@ export const GENERATE_KNOWLEDGE_TREE_PATCH_PROMPT = `あなたは文書の知識
 文書の位置や章構造ではなく、知識の意味的な関係に基づいて構造化してください。
 
 \`\`\`typescript
+type KnowledgeType =
+  | "topic"
+  | "definition"
+  | "theorem"
+  | "lemma"
+  | "assumption"
+  | "proof_step"
+  | "intuition"
+  | "example";
+
 type KnowledgeTree = {
   id: string;
   name: string;
   description: string;
+  type: KnowledgeType;
   segmentIds: string[];
   children: KnowledgeTree[];
 };
@@ -247,6 +273,8 @@ type KnowledgeTree = {
 
 ## 更新方針
 
+- 新規ノードは、topic（一般的な主題）、definition（定義）、theorem（定理）、lemma（補題）、assumption（仮定）、proof_step（証明のステップ）、intuition（直感的な説明）、example（具体例）のいずれかに分類すること。
+- add操作ではnode.typeを必ず指定し、update操作で既存ノードの分類を変更する場合はnodeTypeを指定すること。
 - 既存の概念に対応する知識は、既存ノードを更新すること。
 - 新しい概念は、適切な親ノードの下に追加すること。
 - 同じ概念のノードを重複して作成しないこと。
@@ -268,6 +296,7 @@ type Operation =
         id: string;
         name: string;
         description: string;
+        type: KnowledgeType;
         segmentIds: string[];
       };
     }
@@ -276,6 +305,7 @@ type Operation =
       nodeId: string;
       name?: string;
       description?: string;
+      nodeType?: KnowledgeType;
       addSegmentIds?: string[];
     };
 
@@ -320,10 +350,21 @@ type SimplifiedSegmentAnalysis = {
 文書の位置や章構造ではなく、知識の意味的な関係に基づいて構造化してください。
 
 \`\`\`typescript
+type KnowledgeType =
+  | "topic"
+  | "definition"
+  | "theorem"
+  | "lemma"
+  | "assumption"
+  | "proof_step"
+  | "intuition"
+  | "example";
+
 type KnowledgeTree = {
   id: string;
   name: string;
   description: string;
+  type: KnowledgeType;
   conceptIds: string[];
   children: KnowledgeTree[];
 };
@@ -331,6 +372,8 @@ type KnowledgeTree = {
 
 ## 更新方針
 
+- 新規ノードは、topic（一般的な主題）、definition（定義）、theorem（定理）、lemma（補題）、assumption（仮定）、proof_step（証明のステップ）、intuition（直感的な説明）、example（具体例）のいずれかに分類すること。
+- add操作ではnode.typeを必ず指定し、update操作で既存ノードの分類を変更する場合はnodeTypeを指定すること。
 - 既存の概念に対応する知識は、既存ノードを更新すること。
 - 新しい概念は、適切な親ノードの下に追加すること。
 - 同じ概念のノードを重複して作成しないこと。
@@ -355,6 +398,7 @@ type Operation =
         id: string;
         name: string;
         description: string;
+        type: KnowledgeType;
         conceptIds: string[];
       };
     }
@@ -363,6 +407,7 @@ type Operation =
       nodeId: string;
       name?: string;
       description?: string;
+      nodeType?: KnowledgeType;
       addConceptIds?: string[];
     };
 

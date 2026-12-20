@@ -17,7 +17,7 @@ class OpenAIClient {
     systemPrompt: string,
     isWebSearch: boolean,
     retryCount: number = 1,
-    model: string = "gpt-6-luna",
+    model: string = "gpt-6.2-sol",
     reasoning: "low" | "medium" | "high" | "xhigh" | "max" | undefined = undefined,
     isJSON: boolean = true,
   ): Promise<string> {
