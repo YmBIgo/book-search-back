@@ -1,6 +1,7 @@
 import fs from "fs/promises";
-import { convertToKnowledgeTree, convertToKnowledgeTreeWithoutSegmentIds, generateTreeByOperation, traverseTree, type KnowledgeTree } from "./converter/tree.js";
+import { convertToKnowledgeTree, convertToKnowledgeTreeWithoutSegmentIds, generateTreeByOperation, getSelectedKnowledgeSubtreeRoots, selectKnowledgeSubtrees, traverseTree, type KnowledgeTree } from "./converter/tree.js";
 import { openAIClient } from "./llm/openai.js";
+import { selectKnowledgeSubtreeIds } from "./llm/select.js";
 import { summarizeConceptOriginals } from "./llm/summarize.js";
 import { ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN, GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN } from "./prompt/tree.js";
 import { convertSegmentAnalysis, convertSegmentAnalysisWithPrefixSuffix } from "./converter/segment.js";
@@ -14,10 +15,10 @@ const SEED_DIR = "seed";
 
 async function main(fileName: string, bookName: string) {
   // 1
-  // 1797175683973
+  // 1797780446275
   const now = Date.now();
-  const filePath = `./data/${now}`
-  // const filePath = `./data/1797777591116`;
+  // const filePath = `./data/${now}`
+  const filePath = `./data/1797868310340`;
   await fs.mkdir(filePath, { recursive: true });
   const seedFilePath = `${SEED_DIR}/${fileName}`;
   const fileContent = await fs.readFile(seedFilePath, "utf-8");
@@ -106,7 +107,17 @@ ${segment}`;
       });
       const currentSegmentSimplifiedAnalysis = convertSegmentAnalysisWithPrefixSuffix(currentSegmentAnalysis);
       const currentPreviousSegmentSimplifiedAnalysis = previousSegment ? convertSegmentAnalysisWithPrefixSuffix(previousSegment) : null;
-      const promptTree = convertToKnowledgeTreeWithoutSegmentIds(tree);
+      const indexNumber = isNaN(Number(index)) ? 0 : Number(index);
+      const maxDepth = indexNumber > 100 ? 3 : 2;
+      const shallowTree = convertToKnowledgeTreeWithoutSegmentIds(tree, maxDepth);
+      const selectionContext = `## Book Name\n${bookName}\n## Current Segment Analysis\n${JSON.stringify(currentSegmentSimplifiedAnalysis, null, 2)}\n## Previous Segment Summary\n${currentPreviousSegmentSimplifiedAnalysis?.summary ?? ""}`;
+      console.log("Start selecting knowledge subtrees for segment index:", index);
+      const selectedNodeIds = await selectKnowledgeSubtreeIds([shallowTree], selectionContext, maxDepth);
+      const candidateSubtrees = getSelectedKnowledgeSubtreeRoots(tree, selectedNodeIds)
+        .map((node) => convertToKnowledgeTreeWithoutSegmentIds(node, maxDepth));
+      console.log("Start refining knowledge subtree selection for segment index:", index);
+      const finalSelectedNodeIds = await selectKnowledgeSubtreeIds(candidateSubtrees, selectionContext, maxDepth, true);
+      const promptTree = selectKnowledgeSubtrees(tree, finalSelectedNodeIds);
       const originalNodeIds = new Map<string, string>();
       traverseTree(promptTree, (node) => {
         const sequentialId = String(originalNodeIds.size + 1);

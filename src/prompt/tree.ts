@@ -50,6 +50,24 @@ type SegmentAnalysis = {
 - Output valid JSON only.
 `;
 
+export const SELECT_KNOWLEDGE_SUBTREES_PROMPT_EN = (maxDepth: number, refinement = false) => `You are an expert in structuring document knowledge.
+
+Select the existing knowledge subtrees relevant to the current segment analysis.
+The input contains ${refinement ? "shallow views of the subtrees chosen in the first selection" : "a shallow view of the knowledge tree"}, showing nodes up to depth ${maxDepth} relative to each root (depth 0).
+Each selected node will be ${refinement ? "expanded to include all of its descendants for the tree patch" : "explored further in the next selection"}.
+
+- Select every branch needed to match existing concepts or find appropriate parents for new concepts.
+- Prefer deeper nodes when their subtrees cover the relevant concepts.
+- Select an ancestor when its broader subtree is needed, including when a new concept belongs directly under it.
+- Avoid redundant selections of both an ancestor and its descendant.
+- Consider semantic relationships, even if the exact concept name is not visible in the shallow tree.
+- Use the previous segment summary only for context.
+- Return an empty array when no existing branch is relevant.
+- ${refinement ? "The root of each candidate subtree is selectable when it is the appropriate target or parent." : "Do not select the book root."}
+- Do not select IDs absent from the input trees.
+- Output valid JSON only, in the form {"nodeIds": ["2", "5"]}.
+`;
+
 export const GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN = `You are an expert in structuring document knowledge.
 
 Generate knowledge tree update operations based on the book name, current knowledge tree, current segment text, segment analysis, and previous segment summary.
@@ -96,6 +114,8 @@ type KnowledgeTree = {
 
 ## Update Rules
 
+- The current knowledge tree may contain only selected subtrees and their ancestors. Nodes outside this view remain in the stored tree.
+- Use only visible existing nodes and newly added temporary nodes as operation targets or parents.
 - Classify each new node by its role: topic (general subject), definition (meaning of a concept), theorem (formal result), lemma (supporting result), assumption (premise), proof_step (step in a proof), intuition (informal explanation), or example (concrete illustration).
 - Set node.type for every add operation. Use nodeType in an update operation when the existing node's classification should change.
 - Update existing nodes for existing concepts.

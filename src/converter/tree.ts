@@ -50,14 +50,42 @@ export function convertToKnowledgeTree(data: any): KnowledgeTree {
   };
 }
 
-export function convertToKnowledgeTreeWithoutSegmentIds(data: any): KnowledgeTree {
+export function convertToKnowledgeTreeWithoutSegmentIds(data: any, maxDepth = Infinity): KnowledgeTree {
   return {
     id: convertString(data.id),
     name: convertString(data.name),
     description: convertString(data.description),
     type: isKnowledgeTreeType(data.type) ? data.type : "topic",
-    children: Array.isArray(data.children || []) ? data.children.map(convertToKnowledgeTreeWithoutSegmentIds) : [],
+    children: maxDepth > 0 && Array.isArray(data.children)
+      ? data.children.map((child: any) => convertToKnowledgeTreeWithoutSegmentIds(child, maxDepth - 1))
+      : [],
   };
+}
+
+export function selectKnowledgeSubtrees(tree: KnowledgeTree, selectedNodeIds: ReadonlySet<string>): KnowledgeTree {
+  function select(node: KnowledgeTree): KnowledgeTree | null {
+    if (selectedNodeIds.has(node.id)) {
+      return convertToKnowledgeTreeWithoutSegmentIds(node);
+    }
+
+    const children = node.children.map(select).filter((child) => child !== null);
+    if (!children.length) return null;
+
+    return { ...convertToKnowledgeTreeWithoutSegmentIds(node, 0), children };
+  }
+
+  return {
+    ...convertToKnowledgeTreeWithoutSegmentIds(tree, 0),
+    children: tree.children.map(select).filter((child) => child !== null),
+  };
+}
+
+export function getSelectedKnowledgeSubtreeRoots(tree: KnowledgeTree, selectedNodeIds: ReadonlySet<string>): KnowledgeTree[] {
+  const roots: KnowledgeTree[] = [];
+  traverseTree(tree, (node) => {
+    if (selectedNodeIds.has(node.id)) roots.push(node);
+  });
+  return roots;
 }
 
 export function traverseTree(tree: KnowledgeTree, callback: (node: KnowledgeTree) => void) {
