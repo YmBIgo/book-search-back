@@ -1,8 +1,8 @@
 import fs from "fs/promises";
-import { convertToKnowledgeTree, convertToKnowledgeTreeWithoutSegmentIds, generateTreeByOperation, traverseTree, type KnowledgeTree } from "./converter/tree.js";
+import { convertToKnowledgeTree, convertToKnowledgeTreeWithoutSegmentIds, generateTreeByOperation, selectKnowledgeTree, traverseTree, type KnowledgeTree } from "./converter/tree.js";
 import { openAIClient } from "./llm/openai.js";
 import { summarizeConceptOriginals } from "./llm/summarize.js";
-import { ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN, GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN } from "./prompt/tree.js";
+import { ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN, GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN, SELECT_KNOWLEDGE_TREE_PROMPT_EN } from "./prompt/tree.js";
 import { convertSegmentAnalysis, convertSegmentAnalysisWithPrefixSuffix } from "./converter/segment.js";
 import { convertOperationResult, restoreOperationNodeIds, type OperationResult } from "./converter/opeartion.js";
 
@@ -11,8 +11,10 @@ import { convertOperationResult, restoreOperationNodeIds, type OperationResult }
 const PREFIX_LENGTH = 30;
 const SUFFIX_LENGTH = 30;
 const SEED_DIR = "seed";
+const TREE_SELECTION_DEPTH = 2;
 
-async function main(fileName: string, bookName: string) {
+async function main(fileName: string, bookName: string, language: "ja" | "en" = "en") {
+  const outputLanguage = language === "ja" ? "Japanese" : "English";
   // 1
   // 1797175683973
   const now = Date.now();
@@ -46,8 +48,8 @@ async function main(fileName: string, bookName: string) {
   // 2
   let tree: KnowledgeTree = {
     id: crypto.randomUUID(),
-    name: "Understanding the Linux Kernel, 3rd Edition",
-    description: "Understanding the Linux Kernel, 3rd Edition",
+    name: bookName,
+    description: bookName,
     segmentIds: [],
     children: []
   }
@@ -80,7 +82,7 @@ ${segment}`;
     for (let retry = 0; retry < MAX_RETRY_ON_ANALYSIS; retry++) {
       try {
         const result = await openAIClient.getResponse(prompt1, 
-          ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN(bookName, PREFIX_LENGTH, SUFFIX_LENGTH),
+          ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN(bookName, PREFIX_LENGTH, SUFFIX_LENGTH, outputLanguage),
           false,
         );
         currentSegmentAnalysis = convertSegmentAnalysis(JSON.parse(result), segment);
@@ -94,7 +96,7 @@ ${segment}`;
     if (currentSegmentAnalysis) {
       console.log("End Analysis for segment index:", index);
       const originals = new Map(currentSegmentAnalysis.concepts.map(({ id, original }) => [id, original]));
-      const summaries = await summarizeConceptOriginals(currentSegmentAnalysis.concepts);
+      const summaries = await summarizeConceptOriginals(currentSegmentAnalysis.concepts, outputLanguage);
       traverseTree(tree, (node) => {
         node.conceptIds?.forEach((id, index) => {
           const original = node.conceptOriginal?.[index];
@@ -105,27 +107,57 @@ ${segment}`;
       });
       const currentSegmentSimplifiedAnalysis = convertSegmentAnalysisWithPrefixSuffix(currentSegmentAnalysis);
       const currentPreviousSegmentSimplifiedAnalysis = previousSegment ? convertSegmentAnalysisWithPrefixSuffix(previousSegment) : null;
-      const promptTree = convertToKnowledgeTreeWithoutSegmentIds(tree);
-      const originalNodeIds = new Map<string, string>();
-      traverseTree(promptTree, (node) => {
-        const sequentialId = String(originalNodeIds.size + 1);
-        originalNodeIds.set(sequentialId, node.id);
+      const fullPromptTree = convertToKnowledgeTreeWithoutSegmentIds(tree);
+      const allOriginalNodeIds = new Map<string, string>();
+      traverseTree(fullPromptTree, (node) => {
+        const sequentialId = String(allOriginalNodeIds.size + 1);
+        allOriginalNodeIds.set(sequentialId, node.id);
         node.id = sequentialId;
       });
-      const prompt2 = `## Book Name
-${bookName}
-## Current Knowledge Tree
-${JSON.stringify(promptTree, null, 2)}
-## Current Segment Analysis
+      const selectionTree = convertToKnowledgeTreeWithoutSegmentIds(fullPromptTree, TREE_SELECTION_DEPTH);
+      const selectableNodeIds = new Set<string>();
+      traverseTree(selectionTree, (node) => {
+        if (node.id !== selectionTree.id) selectableNodeIds.add(node.id);
+      });
+      const segmentContext = `## Current Segment Analysis
 ${JSON.stringify(currentSegmentSimplifiedAnalysis, null, 2)}
 ## Previous Segment Analysis
 ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
+      const originalNodeIds = new Map<string, string>();
+      let prompt2: string | undefined;
       const MAX_RETRY_ON_TREE_UPDATE = 10;
       console.log("Start updating knowledge tree for segment index:", index);
       for (let retry = 0; retry < MAX_RETRY_ON_TREE_UPDATE; retry++) {
         try {
+          if (prompt2 === undefined) {
+            let selectedNodeIds: string[] = [];
+            if (selectableNodeIds.size > 0) {
+              const selectionPrompt = `## Book Name
+${bookName}
+## Current Knowledge Tree (Depth 0-2)
+${JSON.stringify(selectionTree, null, 2)}
+${segmentContext}`;
+              const result = await openAIClient.getResponse(selectionPrompt, SELECT_KNOWLEDGE_TREE_PROMPT_EN, false);
+              const selection = JSON.parse(result);
+              if (!Array.isArray(selection.selectedNodeIds) ||
+                  !selection.selectedNodeIds.every((id: unknown) => typeof id === "string" && selectableNodeIds.has(id))) {
+                throw new Error("Invalid knowledge tree selection");
+              }
+              selectedNodeIds = selection.selectedNodeIds;
+            }
+            const promptTree = selectKnowledgeTree(fullPromptTree, new Set(selectedNodeIds));
+            traverseTree(promptTree, (node) => {
+              originalNodeIds.set(node.id, allOriginalNodeIds.get(node.id)!);
+            });
+            console.log("Selected subtree roots:", selectedNodeIds, "Prompt tree nodes:", originalNodeIds.size, "/", allOriginalNodeIds.size);
+            prompt2 = `## Book Name
+${bookName}
+## Current Knowledge Tree
+${JSON.stringify(promptTree, null, 2)}
+${segmentContext}`;
+          }
           const result = await openAIClient.getResponse(prompt2, 
-            GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN,
+            GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN(outputLanguage),
             false,
           );
           currentOperationResult = restoreOperationNodeIds(convertOperationResult(JSON.parse(result)), originalNodeIds);
@@ -144,6 +176,7 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
         } catch (error) {
           if (retry === MAX_RETRY_ON_TREE_UPDATE - 1) {
             console.log("Failed to update knowledge tree after maximum retries:", index);
+            if (prompt2 === undefined) throw error;
           }
         }
       }
@@ -156,9 +189,9 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
   console.timeEnd("Processing segments");
 }
 
-const bookName = "Understanding the Linux Kernel, 3rd Edition";
-const fileName = "ulk3.txt"
+const bookName = "法律をLean 4で検証するとは、何をすることなのか";
+const fileName = "lean_article.txt"
 // const bookName = "Build a Large Language Model From Scratch"
 // const fileName = "llm.txt"
 
-main(fileName, bookName);
+main(fileName, bookName, "ja");

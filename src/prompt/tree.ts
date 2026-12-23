@@ -1,7 +1,10 @@
+export type OutputLanguage = "Japanese" | "English";
+
 export const ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN = (
   bookName: string,
   prefix: number,
   suffix: number,
+  language: OutputLanguage = "English",
 ) => `You are an expert in document knowledge analysis.
 
 Extract knowledge and concepts from the given segment of "${bookName}".
@@ -45,14 +48,36 @@ type SegmentAnalysis = {
 - description: Definition, mechanism, role, and relationships.
 - startText: First ${prefix} characters of the supporting passage.
 - endText: Last ${suffix} characters of the supporting passage.
-- Write summary, name, and description in English.
+- Write summary, name, and description in ${language}.
 - Preserve the original language of startText and endText.
 - Output valid JSON only.
 `;
 
-export const GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN = `You are an expert in structuring document knowledge.
+export const SELECT_KNOWLEDGE_TREE_PROMPT_EN = `You are an expert in structuring document knowledge.
 
-Generate knowledge tree update operations based on the book name, current knowledge tree, current segment text, segment analysis, and previous segment summary.
+Select the existing knowledge tree branches relevant to the current segment analysis.
+The input tree contains only the root (depth 0) and nodes through depth 2. The complete descendants of selected nodes will be provided for the next knowledge tree update.
+
+## Selection Rules
+
+- Consider all concepts in the current segment analysis. Use the previous segment analysis only for context.
+- Select every relevant branch, including branches that could already contain matching concepts or provide suitable parents for new concepts.
+- Prefer depth 2 nodes when their topics cover the relevant concepts.
+- Select a depth 1 node when its broader branch is relevant or a new concept belongs directly under it.
+- Do not select descendants of an already selected node.
+- Do not select the root. It is always available in the next step.
+- Return an empty array when no existing branch is relevant.
+- Copy node IDs exactly from the input tree.
+- Output valid JSON only in the following format:
+
+{ "selectedNodeIds": ["2", "5"] }
+`;
+
+export const GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN = (
+  language: OutputLanguage = "English",
+) => `You are an expert in structuring document knowledge.
+
+Generate knowledge tree update operations based on the book name, current knowledge tree, current segment analysis, and previous segment analysis.
 
 ## Segment Analysis
 
@@ -73,12 +98,13 @@ type SimplifiedSegmentAnalysis = {
 
 A knowledge tree represents document knowledge and concepts hierarchically based on semantic relationships, not document positions or chapter structure.
 
+The provided tree may be a partial view of the full knowledge tree. It contains the root, selected branches with their complete descendants, and the ancestors of those branches. Use the visible nodes as context and generate operations referencing their IDs. Existing branches outside this view are preserved automatically.
+
 \`\`\`typescript
 type KnowledgeTree = {
   id: string;
   name: string;
   description: string;
-  conceptIds: string[];
   children: KnowledgeTree[];
 };
 \`\`\`
@@ -126,13 +152,13 @@ type Result = {
 
 - add: Add a new node. Use null parentId only when the tree does not exist.
 - update: Update an existing node. Preserve unspecified fields.
-- Existing node IDs are sequential strings ("1", "2", ...). Copy them exactly when referencing existing nodes.
+- Existing node IDs are numeric strings that may have gaps in a partial tree. Copy them exactly when referencing existing nodes.
 - Give new nodes unique temporary IDs ("new1", "new2", ...) and use those IDs to reference them in later operations.
 - Do not confuse node IDs with Concept IDs.
 - Order operations by execution sequence.
 - Generate an update with addConceptIds for matching Concepts even if the node's name and description remain unchanged.
 - Do not include duplicate IDs in conceptIds or addConceptIds.
-- Write names and descriptions in English.
+- Write names and descriptions in ${language}.
 - Output valid JSON only.
 `;
 

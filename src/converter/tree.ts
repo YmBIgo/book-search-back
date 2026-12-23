@@ -25,13 +25,26 @@ export function convertToKnowledgeTree(data: any): KnowledgeTree {
   };
 }
 
-export function convertToKnowledgeTreeWithoutSegmentIds(data: any): KnowledgeTree {
+export function convertToKnowledgeTreeWithoutSegmentIds(data: any, maxDepth = Infinity): KnowledgeTree {
   return {
     id: convertString(data.id),
     name: convertString(data.name),
     description: convertString(data.description),
-    children: Array.isArray(data.children || []) ? data.children.map(convertToKnowledgeTreeWithoutSegmentIds) : [],
+    children: maxDepth > 0 && Array.isArray(data.children)
+      ? data.children.map((child: any) => convertToKnowledgeTreeWithoutSegmentIds(child, maxDepth - 1))
+      : [],
   };
+}
+
+export function selectKnowledgeTree(tree: KnowledgeTree, selectedNodeIds: ReadonlySet<string>): KnowledgeTree {
+  function select(node: KnowledgeTree): KnowledgeTree | null {
+    if (selectedNodeIds.has(node.id)) return node;
+
+    const children = node.children.map(select).filter((child) => child !== null);
+    return children.length > 0 ? { ...node, children } : null;
+  }
+
+  return { ...tree, children: tree.children.map(select).filter((child) => child !== null) };
 }
 
 export function traverseTree(tree: KnowledgeTree, callback: (node: KnowledgeTree) => void) {

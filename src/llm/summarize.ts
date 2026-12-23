@@ -1,8 +1,10 @@
 import type { SegmentAnalysis } from "../converter/segment.js";
+import type { OutputLanguage } from "../prompt/tree.js";
 import { openAIClient } from "./openai.js";
 
 export async function summarizeConceptOriginals(
   concepts: SegmentAnalysis["concepts"],
+  language: OutputLanguage = "English",
 ) {
   const summaries = new Map<string, string>();
 
@@ -22,7 +24,7 @@ export async function summarizeConceptOriginals(
     try {
       const response = await openAIClient.getResponse(
         JSON.stringify(Object.fromEntries(pending)),
-        `Summarize each excerpt in one short English sentence
+        `Summarize each excerpt in one short ${language} sentence
 using your own words.
 
 Requirements:
@@ -32,7 +34,7 @@ Requirements:
 - Return only a JSON object.
 - Include every input key exactly once.
 - Do not omit, rename, or modify any key.
-- Every value must be a non-empty English summary.`,
+- Every value must be a non-empty ${language} summary.`,
         false,
       );
 
@@ -60,7 +62,7 @@ Requirements:
   }
 
   for (const id of pending.keys()) {
-    console.warn(`Missing English summary for concept ${id}`);
+    console.warn(`Missing ${language} summary for concept ${id}`);
   }
 
   return summaries;
