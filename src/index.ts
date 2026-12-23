@@ -2,7 +2,6 @@ import fs from "fs/promises";
 import { convertToKnowledgeTree, convertToKnowledgeTreeWithoutSegmentIds, generateTreeByOperation, getSelectedKnowledgeSubtreeRoots, selectKnowledgeSubtrees, traverseTree, type KnowledgeTree } from "./converter/tree.js";
 import { openAIClient } from "./llm/openai.js";
 import { selectKnowledgeSubtreeIds } from "./llm/select.js";
-import { summarizeConceptOriginals } from "./llm/summarize.js";
 import { ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN, GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN } from "./prompt/tree.js";
 import { convertSegmentAnalysis, convertSegmentAnalysisWithPrefixSuffix } from "./converter/segment.js";
 import { convertOperationResult, restoreOperationNodeIds, type OperationResult } from "./converter/opeartion.js";
