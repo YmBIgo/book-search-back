@@ -2,7 +2,7 @@ import fs from "fs/promises";
 import { convertToKnowledgeTree, convertToKnowledgeTreeWithoutSegmentIds, generateTreeByOperation, getSelectedKnowledgeSubtreeRoots, selectKnowledgeSubtrees, traverseTree, type KnowledgeTree } from "./converter/tree.js";
 import { openAIClient } from "./llm/openai.js";
 import { selectKnowledgeSubtreeIds } from "./llm/select.js";
-import { ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN, GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN } from "./prompt/tree.js";
+import { ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN, GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN, PREDICT_NEXT_TEXT_PROMPT } from "./prompt/tree.js";
 import { convertSegmentAnalysis, convertSegmentAnalysisWithPrefixSuffix } from "./converter/segment.js";
 import { convertOperationResult, restoreOperationNodeIds, type OperationResult } from "./converter/opeartion.js";
 
@@ -11,13 +11,15 @@ import { convertOperationResult, restoreOperationNodeIds, type OperationResult }
 const PREFIX_LENGTH = 30;
 const SUFFIX_LENGTH = 30;
 const SEED_DIR = "seed";
+const THOUSAND = 1000;
+const MIN_PREDICT_SEGMENTS = 5;
 
 async function main(fileName: string, bookName: string) {
   // 1
   // 1797780446275
   const now = Date.now();
-  // const filePath = `./data/${now}`
-  const filePath = `./data/1797868310340`;
+  const filePath = `./data/${now}`
+  // const filePath = `./data/1797868310340`;
   await fs.mkdir(filePath, { recursive: true });
   const seedFilePath = `${SEED_DIR}/${fileName}`;
   const fileContent = await fs.readFile(seedFilePath, "utf-8");
@@ -29,9 +31,8 @@ async function main(fileName: string, bookName: string) {
     ({ segment }) => segment
   );
   const thousandSplittedData = [];
-  const THOUSAND = 5000;
   let currentChunk = "";
-  for (const sentence of sentences){
+  for (const sentence of sentences) {
     if (currentChunk && currentChunk.length + sentence.length > THOUSAND) {
       thousandSplittedData.push(currentChunk);
       currentChunk = sentence;
@@ -49,6 +50,7 @@ async function main(fileName: string, bookName: string) {
     name: bookName,
     description: bookName,
     type: "topic",
+    surprise: "very_low",
     segmentIds: [],
     children: []
   }
@@ -62,6 +64,28 @@ async function main(fileName: string, bookName: string) {
     if (!segment) {
       continue;
     }
+    const numberIndex = isNaN(Number(index)) ? -1 : Number(index);
+    let prevText: string = "";
+    let predictedText: string = "";
+    // if(numberIndex > MIN_PREDICT_SEGMENTS) {
+    prevText = thousandSplittedData.slice(
+      Math.max(0, numberIndex - MIN_PREDICT_SEGMENTS),
+      numberIndex
+    ).join(".");
+    const predictPrompt = `prevText : ${prevText}
+targetLength : ${THOUSAND}
+
+bookName : ${bookName}`
+    predictedText = await openAIClient.getResponse(
+      predictPrompt,
+      PREDICT_NEXT_TEXT_PROMPT,
+      false,
+      0,
+      "gpt-6.2-sol",
+      undefined,
+      false
+    );
+    // }
     const treeFilePath = `${filePath}/tree_${index}.json`;
     try {
       await fs.access(treeFilePath);
@@ -80,7 +104,7 @@ ${segment}`;
     console.log("Start Analysis for segment index:", index);
     for (let retry = 0; retry < MAX_RETRY_ON_ANALYSIS; retry++) {
       try {
-        const result = await openAIClient.getResponse(prompt1, 
+        const result = await openAIClient.getResponse(prompt1,
           ANALYZE_CONTENT_WITH_PREFIX_SUFFIX_PROMPT_EN(bookName, PREFIX_LENGTH, SUFFIX_LENGTH),
           false,
         );
@@ -135,7 +159,7 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
       console.log("Start updating knowledge tree for segment index:", index);
       for (let retry = 0; retry < MAX_RETRY_ON_TREE_UPDATE; retry++) {
         try {
-          const result = await openAIClient.getResponse(prompt2, 
+          const result = await openAIClient.getResponse(prompt2,
             GENERATE_KNOWLEDGE_TREE_PATCH_WITH_CONCEPT_PROMPT_EN,
             false,
           );
@@ -144,7 +168,13 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
             throw new Error("Operation result is null");
           }
           console.log("Operation result for segment index:", index);
-          const nextTree = generateTreeByOperation(tree, currentOperationResult, index);
+          const nextTree = await generateTreeByOperation(
+            tree,
+            currentOperationResult,
+            index,
+            predictedText,
+            bookName
+          );
           traverseTree(nextTree, (node) => {
             if (!node.conceptIds || !node.conceptIds.length) return;
             node.conceptOriginal = node.conceptIds.map((id) => originals.get(id) ?? "not found");
@@ -167,9 +197,11 @@ ${JSON.stringify(currentPreviousSegmentSimplifiedAnalysis, null, 2)}`;
   console.timeEnd("Processing segments");
 }
 
-const bookName = "On the Birch and Swinnerton-Dyer Conjecture for elliptic curves over Q";
-const fileName = "openai_math_1.txt"
+// const bookName = "On the Birch and Swinnerton-Dyer Conjecture for elliptic curves over Q";
+// const fileName = "openai_math_1.txt"
 // const bookName = "Build a Large Language Model From Scratch"
 // const fileName = "llm.txt"
+const bookName = "A C1 Counterexample to the Entropy Conjecture";
+const fileName = "openai_math_2.txt";
 
 main(fileName, bookName);

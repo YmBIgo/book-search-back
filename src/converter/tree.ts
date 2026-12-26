@@ -1,5 +1,7 @@
+import { openAIClient } from "../llm/openai.js";
+import { JUDGE_SURPRISE_PROMPT } from "../prompt/tree.js";
 import { convertString } from "../utils/values.js";
-import type { OperationResult } from "./opeartion.js";
+import type { Operation, OperationResult } from "./opeartion.js";
 
 const ALLOWED_TYPES: readonly KnowledgeTree["type"][] = [
   "topic",
@@ -11,6 +13,14 @@ const ALLOWED_TYPES: readonly KnowledgeTree["type"][] = [
   "intuition",
   "example"
 ];
+
+const ALLOWED_SURPRISES: readonly KnowledgeTree["surprise"][] = [
+  "low",
+  "medium",
+  "high",
+  "very_low",
+  "very_high"
+]; 
 
 export type KnowledgeTree = {
   id: string;
@@ -25,6 +35,8 @@ export type KnowledgeTree = {
     | "proof_step"
     | "intuition"
     | "example";
+  surprise: SurpriseLevel;
+  surpriseReason?: string;
   segmentIds?: string[];
   conceptIds?: string[];
   conceptOriginal?: string[];
@@ -36,12 +48,19 @@ export function isKnowledgeTreeType(value: unknown): value is KnowledgeTree["typ
   return ALLOWED_TYPES.some((type) => type === value);
 }
 
+export function isKnowledgeTreeSurprice(value: unknown): value is KnowledgeTree["surprise"] {
+  return ALLOWED_SURPRISES.some((surprise) => surprise === value);
+}
+
+
 export function convertToKnowledgeTree(data: any): KnowledgeTree {
   return {
     id: convertString(data.id) || crypto.randomUUID(),
     name: convertString(data.name),
     description: convertString(data.description),
     type: isKnowledgeTreeType(data.type) ? data.type : "topic",
+    surprise: isKnowledgeTreeSurprice(data.surprise) ? data.surprise : "very_low",
+    surpriseReason: convertString(data.surpriseReason) || "",
     segmentIds: Array.isArray(data.segmentIds) ? data.segmentIds.map(convertString) : [],
     conceptIds: Array.isArray(data.conceptIds) ? data.conceptIds.map(convertString) : [],
     conceptOriginal: Array.isArray(data.conceptOriginal) ? data.conceptOriginal.map(convertString) : [],
@@ -56,6 +75,8 @@ export function convertToKnowledgeTreeWithoutSegmentIds(data: any, maxDepth = In
     name: convertString(data.name),
     description: convertString(data.description),
     type: isKnowledgeTreeType(data.type) ? data.type : "topic",
+    surprise: isKnowledgeTreeSurprice(data.surprise) ? data.surprise : "very_low",
+    surpriseReason: convertString(data.surpriseReason) || "",
     children: maxDepth > 0 && Array.isArray(data.children)
       ? data.children.map((child: any) => convertToKnowledgeTreeWithoutSegmentIds(child, maxDepth - 1))
       : [],
@@ -95,11 +116,38 @@ export function traverseTree(tree: KnowledgeTree, callback: (node: KnowledgeTree
   }
 }
 
-export const generateTreeByOperation = (
+export type SurpriseEvaluationInput = {
+  paperTitle: string;
+  predictedContent: string;
+  operation: Operation;
+};
+
+export type SurpriseLevel =
+  | "very_low"
+  | "low"
+  | "medium"
+  | "high"
+  | "very_high";
+
+export type SurpriseEvaluationResult = {
+  surprise: SurpriseLevel;
+  reason: string;
+};
+
+export function convertToSurpriseEvaluationResult(data: any): SurpriseEvaluationResult {
+  return {
+    surprise: ["very_low", "low", "medium", "high", "very_high"].includes(data.surprise) ? data.surprise : "very_low",
+    reason: typeof data.reason === "string" ? convertString(data.reason) : "",
+  };
+}
+
+export const generateTreeByOperation = async (
   currentTree: KnowledgeTree | null,
   operations: OperationResult,
-  index: string
-): KnowledgeTree => {
+  index: string,
+  predictedText: string,
+  paperTitle: string
+): Promise<KnowledgeTree> => {
   if (!currentTree) {
     throw new Error("Current tree is null");
   }
@@ -117,6 +165,26 @@ export const generateTreeByOperation = (
 
   for (const op of operations.operations) {
     if (op.type === "add") {
+      let surprise = "very_low" as "low" | "medium" | "high" | "very_low" | "very_high"; // Default surprise level
+      let surpriseReason = ""; // Default surprise reason
+      try {
+        if (!predictedText) {
+          throw new Error("Predicted text is empty");
+        }
+        const surprisePrompt = `Paper Title: ${paperTitle}\nPredicted Content: ${predictedText}\nOperation: ${JSON.stringify(op)}`;
+        const surpriseEvaluationString = await openAIClient.getResponse(
+          surprisePrompt,
+          JUDGE_SURPRISE_PROMPT,
+          false,
+          0,
+          "gpt-6.1-terra"
+        );
+        const surpriseEvaluation = convertToSurpriseEvaluationResult(JSON.parse(surpriseEvaluationString));
+        surprise = surpriseEvaluation.surprise;
+        surpriseReason = surpriseEvaluation.reason;
+      } catch (error) {
+        console.error(`Error processing operation at index ${index}:`, error);
+      }
       const parent = nodeMap.get(op.parentId);
 
       if (!parent) {
@@ -133,6 +201,8 @@ export const generateTreeByOperation = (
         description: op.node.description,
         type: op.node.type,
         segmentIds: [index],
+        surprise: surprise,
+        surpriseReason: surpriseReason,
         conceptIds: op.node.conceptIds,
         children: [],
       };
